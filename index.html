@@ -1,0 +1,57 @@
+from flask import Flask, render_template, request, jsonify
+import sqlite3
+import os
+
+app = Flask(__name__)
+
+# --- وظائف قاعدة البيانات ---
+def get_db_connection(company_name):
+    """إنشاء أو فتح قاعدة بيانات مستقلة لكل شركة"""
+    db_file = f"db_{company_name.replace(' ', '_')}.db"
+    conn = sqlite3.connect(db_file)
+    conn.row_factory = sqlite3.Row
+    # إنشاء الجداول الأساسية إذا لم تكن موجودة
+    conn.execute('''CREATE TABLE IF NOT EXISTS entries 
+                    (id INTEGER PRIMARY KEY, date TEXT, desc TEXT, amount REAL, type TEXT)''')
+    return conn
+
+# --- مسارات التطبيق (Routes) ---
+
+@app.route('/')
+def index():
+    """عرض واجهة React (Arkhos Suite)"""
+    return render_template('index.html')
+
+@app.route('/api/transactions', methods=['GET'])
+def get_transactions():
+    """جلب المعاملات الخاصة بشركة معينة"""
+    company = request.args.get('company')
+    if not company:
+        return jsonify([])
+    
+    conn = get_db_connection(company)
+    rows = conn.execute('SELECT * FROM entries ORDER BY id DESC').fetchall()
+    conn.close()
+    
+    return jsonify([dict(row) for row in rows])
+
+@app.route('/api/add_transaction', methods=['POST'])
+def add_transaction():
+    """تسجيل فاتورة جديدة في ملف الشركة المختارة"""
+    data = request.json
+    company = data.get('company')
+    
+    conn = get_db_connection(company)
+    conn.execute('INSERT INTO entries (date, desc, amount, type) VALUES (?, ?, ?, ?)',
+                 (data['date'], data['desc'], data['amount'], data['type']))
+    conn.commit()
+    conn.close()
+    
+    return jsonify({"status": "success"})
+
+# --- تشغيل التطبيق ---
+if __name__ == '__main__':
+    # فتح المتصفح تلقائياً عند التشغيل
+    import webbrowser
+    webbrowser.open("http://127.0.0.1:5000")
+    app.run(port=5000, debug=False)
